@@ -1,0 +1,78 @@
+# Выборка выполненных команд первоначальной настройки и повторной проверки.
+# Имя хоста, DHCP и режим SELinux заданы в установщике РЕД ОС.
+
+# Первоначальная настройка
+    1  hostnamectl --static
+    2  nmcli -g ipv4.method con show ens3
+    3  dnf -y --setopt=timeout=20 --setopt=retries=2 upgrade --refresh
+    4  dnf -y --setopt=timeout=25 --setopt=retries=2 install nginx libcap-ng-utils dnf-plugins-core policycoreutils-python-utils acl
+    5  dnf download --destdir /tmp tcpdump
+    6  rpm -Uvh /tmp/tcpdump-4.99.5-1.red80.x86_64.rpm
+    7  printf 'label: gpt\n\n,,L\n' | sfdisk /dev/vdb
+    8  udevadm settle
+    9  mkfs.ext4 -L MEPHI_WEB /dev/vdb1
+   10  mkdir -p /mephi-web
+   11  printf 'LABEL=MEPHI_WEB /mephi-web ext4 defaults 0 2\n' >> /etc/fstab
+   12  systemctl daemon-reload
+   13  mountpoint -q /mephi-web || mount /mephi-web
+   14  systemctl enable --now nginx
+   15  groupadd developers
+   16  groupadd -g 4444 curators
+   17  useradd -m -u 5501 -g developers user1
+   18  useradd -m -u 5502 -g developers user2
+   19  useradd -m -u 5503 -g developers user3
+   20  useradd -m -g curators curator1
+   21  useradd -m -g curators curator2
+   22  mkdir -p /data/mephi-2026
+   23  chown root:developers /data/mephi-2026
+   24  chmod 2770 /data/mephi-2026
+   25  setfacl -m g:curators:r-x,m::rwx,o::--- /data/mephi-2026
+   26  setfacl -d -m u::rwx,g::rwx,g:curators:r-x,m::rwx,o::--- /data/mephi-2026
+   27  chmod u-s /usr/sbin/tcpdump
+   28  setcap cap_net_admin,cap_net_raw=ep /usr/sbin/tcpdump
+   29  semanage fcontext -a -t httpd_sys_content_t '/mephi-web(/.*)?'
+   30  restorecon -RFv /mephi-web
+   31  sed -Ei 's@^([[:space:]]*root[[:space:]]+)/usr/share/nginx/html;@\1/mephi-web;@' /etc/nginx/nginx.conf
+   32  nginx -t
+   33  systemctl reload nginx
+   34  sed -i '2i account requisite pam_succeed_if.so quiet user notingroup curators' /etc/pam.d/login
+   35  sed -Ei 's/^([[:space:]]*PASS_MAX_DAYS)[[:space:]]+.*/\1   90/' /etc/login.defs
+   36  sed -Ei '/^[[:space:]]*#?[[:space:]]*(minlen|dcredit|ucredit|lcredit|ocredit)[[:space:]]*=/d' /etc/security/pwquality.conf
+   37  cat >> /etc/security/pwquality.conf <<'PWQUALITY'
+minlen = 12
+dcredit = 0
+ucredit = 0
+lcredit = 0
+ocredit = 0
+PWQUALITY
+   38  chage -M 90 root
+   39  chage -M 90 user1
+   40  chage -M 90 user2
+   41  chage -M 90 user3
+   42  chage -M 90 curator1
+   43  chage -M 90 curator2
+   44  printf '%s\n' 'Hello from Student: 372733' > /mephi-web/index.html
+   45  chmod 644 /mephi-web/index.html
+   46  restorecon -v /mephi-web/index.html
+   47  chmod 0755 /data
+
+# Повторная проверка и сохранение результатов
+   48  cd /root
+   49  nmcli -f GENERAL.CONNECTION,IP4.ADDRESS,DHCP4.OPTION device show ens3
+   50  lsblk -f /dev/vdb
+   51  findmnt --mountpoint /mephi-web
+   52  getfacl -p /data/mephi-2026
+   53  timeout 10 runuser -u user1 -- tcpdump -i lo -c 1 -nn icmp &
+   54  capture_pid=$!
+   55  sleep 1
+   56  ping -c 1 127.0.0.1
+   57  wait "$capture_pid"
+   58  ping -c 4 8.8.8.8 > ~/ping.out
+   59  stat /data/mephi-2026 > ~/stat.out
+   60  getcap /usr/sbin/tcpdump > ~/getcap.out
+   61  dnf history > ~/dnf.out
+   62  journalctl -u nginx -b > ~/journalctl.out
+   63  getenforce > ~/getenforce.out
+   64  stat /mephi-web >> ~/stat.out
+   65  curl http://localhost/ > curl.out
+   66  history > ~/history.out
